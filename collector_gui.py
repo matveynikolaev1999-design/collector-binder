@@ -1,18 +1,18 @@
-============================================================          ← нет # → SyntaxError
-1. БАЗОВЫЕ ФУНКЦИИ И ГЕОМЕТРИЯ
-============================================================
+"""
+collector_gui.py — Генератор коллекторов (2-7 выходов: стандарт, Y-образные, многоканальные).
+Строит 3D-модель через AutoLISP (CIRCLE, EXTRUDE, LOFT, UNION, BLOCK).
+Запуск: py collector_gui.py
+"""
+import math
+import os
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
 
+# ============================================================
+# 1. БАЗОВЫЕ ФУНКЦИИ И ГЕОМЕТРИЯ
+# ============================================================
 def cone_height(D0: float) -> float:
-if D0 < 100:                                                          ← нет отступа → IndentationError
-
-def bend_polys(b):
- " " "2D-контуры..." " "                                              ← битый docstring → SyntaxError
-E, u, x, Rb, half = b[ "E "], b[ "u "], b[ "x "], b[ "Rb "], b[ "D "] ← пробелы в ключах → KeyError
-
-class CollectorApp:
-def init(self, root):                                                 ← нет __ → класс не инициализируется
-
-if name == "main":                                                    ← нет __ → скрипт не стартует
+    if D0 < 100:
         raise ValueError(f"Недопустимый D0={D0}: меньше 100 мм")
     if 100 <= D0 <= 250:
         return 350.0
