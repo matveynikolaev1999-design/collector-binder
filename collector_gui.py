@@ -3,12 +3,10 @@ collector_gui.py — Генератор коллекторов (2-7 выходо
 Строит 3D-модель через AutoLISP (CIRCLE, EXTRUDE, LOFT, UNION, BLOCK).
 Запуск: py collector_gui.py
 """
-
 import math
 import os
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-
 
 # ============================================================
 # 1. БАЗОВЫЕ ФУНКЦИИ И ГЕОМЕТРИЯ
@@ -21,7 +19,6 @@ def cone_height(D0: float) -> float:
     if 250 < D0 < 850:
         return D0 + 250.0
     return 1100.0
-
 
 # Отводы: диаметр -> радиус поворота по оси, мм
 BEND_RADII = {
@@ -36,7 +33,6 @@ COLLAR_H = 30.0   # высота жёлтого кольца
 COLLAR_T = 3.0    # выступ жёлтого кольца за диаметр на сторону
 RING_H = 100.0    # длина прямого кольца на выходе
 
-
 def make_bend(out, center_side):
     """
     Отвод на выходе. (от) — ось становится перпендикулярна оси входа,
@@ -45,26 +41,21 @@ def make_bend(out, center_side):
     mod = out.get("mod", "")
     if mod not in ("(от)", "(отвн)"):
         return None
-
     if out["kind"] == "vertical":
         tilt, side = 0.0, center_side
         cx, cz = 0.0, out["z_top"]
     else:
         tilt, side = out["angle"], out["side"]
         cx, cz = out["Cx"], out["Cz"]
-
     sweep = 90.0 - tilt if mod == "(от)" else tilt
     if sweep < 0.01:
         return None
-
     D = 2.0 * out["R"]
     if D not in BEND_RADII:
         raise ValueError(f"Нет отвода для диаметра {D:g} в таблице стандартов")
-
     outward = 1 if side == "R" else -1
     turn = outward if mod == "(от)" else -outward   # +1 вправо, -1 влево
     rot = outward * tilt                            # поворот ПСК вокруг Y
-
     t = math.radians(rot)
     u = (math.sin(t), math.cos(t))                  # ось выхода
     x = (math.cos(t), -math.sin(t))                 # ось X повёрнутой ПСК
@@ -74,30 +65,24 @@ def make_bend(out, center_side):
         "E": (cx + RING_H * u[0], cz + RING_H * u[1]),
     }
 
-
 def bend_polys(b):
     """2D-контуры отвода и жёлтого кольца для превью."""
     E, u, x, Rb, half = b["E"], b["u"], b["x"], b["Rb"], b["D"] / 2.0
     n = (b["turn"] * x[0], b["turn"] * x[1])        # в сторону центра изгиба
     O = (E[0] + Rb * n[0], E[1] + Rb * n[1])
-
     def arc(r, k, steps=24):
         a = math.radians(b["sweep"] * k / steps)
         return [O[0] + r * (-n[0] * math.cos(a) + u[0] * math.sin(a)),
                 O[1] + r * (-n[1] * math.cos(a) + u[1] * math.sin(a))]
-
     body = ([arc(Rb + half, k) for k in range(25)]
             + [arc(Rb - half, k) for k in range(24, -1, -1)])
-
     w = half + COLLAR_T
     collar = [[E[0] + i * w * x[0] - h * u[0], E[1] + i * w * x[1] - h * u[1]]
               for i, h in ((-1, COLLAR_H), (1, COLLAR_H), (1, 0.0), (-1, 0.0))]
     return [{"pts": body, "fill": "#dcefdc"}, {"pts": collar, "fill": "#ffd400"}]
 
-
 def rect(x1, y1, x2, y2):
     return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
-
 
 def fmt_d(D: float, mod: str) -> str:
     if abs(D - round(D)) < 1e-6:
@@ -106,13 +91,12 @@ def fmt_d(D: float, mod: str) -> str:
         s = f"{D:.1f}"
     return s + (mod or "")
 
-
 def make_output_2d(D0, P, D, angle_deg, side, offset60):
     """
     Строит 2D-геометрию одного наклонного выхода.
     side: 'L' или 'R'.
     P: [x, z] — точка привязки (внутренний нижний угол, если offset60=False,
-       либо точка предыдущего наружного нижнего угла, если offset60=True).
+    либо точка предыдущего наружного нижнего угла, если offset60=True).
     """
     a = math.radians(angle_deg)
     if side == 'L':
@@ -121,7 +105,6 @@ def make_output_2d(D0, P, D, angle_deg, side, offset60):
     else:
         ux, uz = math.sin(a), math.cos(a)
         vx, vz = math.cos(a), -math.sin(a)
-
     off = 60.0 if offset60 else 0.0
     Qx = P[0] + off * vx
     Qz = P[1] + off * vz
@@ -131,21 +114,17 @@ def make_output_2d(D0, P, D, angle_deg, side, offset60):
     Q1z = Qz + 100.0 * uz
     W1x = Wx + 100.0 * ux
     W1z = Wz + 100.0 * uz
-
     Q = [Qx, Qz]
     W = [Wx, Wz]
     Q1 = [Q1x, Q1z]
     W1 = [W1x, W1z]
-
     if side == 'L':
         cone = [[-D0 / 2, 100], [D0 / 2, 100], Q, W]
     else:
         cone = [[-D0 / 2, 100], [D0 / 2, 100], W, Q]
-
     ring = [Q, W, W1, Q1]
     C = [(Qx + Wx) / 2.0, (Qz + Wz) / 2.0]
     drop = (off + D) * math.sin(a)
-
     return {
         "Q": Q, "W": W, "Q1": Q1, "W1": W1,
         "cone": cone, "ring": ring,
@@ -154,7 +133,6 @@ def make_output_2d(D0, P, D, angle_deg, side, offset60):
         "angle": angle_deg, "side": side,
         "drop": drop, "D": D,
     }
-
 
 # ============================================================
 # 2. СБОРКА ГЕОМЕТРИИ ПО ТИПАМ
@@ -174,7 +152,6 @@ def compute_geometry(cfg):
     red_lines = []
     labels = []
     outputs_3d = []
-
     if t == "standard":
         angles = [cfg["angle2"]]
     elif t == "y":
@@ -183,7 +160,6 @@ def compute_geometry(cfg):
         angles = [r["angle"] for r in cfg.get("rows", [])]
     if any(not 0 <= a < 90 for a in angles):
         raise ValueError("Углы выходов должны быть от 0 до 90°")
-
     if t == "standard":
         D1 = cfg["D1"]
         D2 = cfg["D2"]
@@ -191,20 +167,16 @@ def compute_geometry(cfg):
         mod2 = cfg.get("mod2", "")
         ang2 = cfg["angle2"]
         side2 = cfg.get("side2", "L")
-
         if D1 <= 0 or D2 <= 0 or D1 >= D0 or D2 >= D0:
             raise ValueError("Проверьте D1, D2: они должны быть > 0 и < D0")
-
         z_top = 100.0 + Hc
         R1 = D1 / 2.0
-
         # Нижнее кольцо
         polys.append({"pts": rect(-D0 / 2, 0, D0 / 2, 100), "fill": "#fde9c8"})
         # Вертикальный конус
         polys.append({"pts": [[-D0 / 2, 100], [D0 / 2, 100], [R1, z_top], [-R1, z_top]], "fill": "#e8f1fb"})
         # Верхнее кольцо
         polys.append({"pts": rect(-R1, z_top, R1, z_top + 100), "fill": "#fde9c8"})
-
         # Наклонный выход
         if side2 == "L":
             P2 = [-R1, z_top]
@@ -214,21 +186,18 @@ def compute_geometry(cfg):
         polys.append({"pts": o2["cone"], "fill": "#fbe3c0"})
         polys.append({"pts": o2["ring"], "fill": "#fde9c8"})
         red_lines.append([P2, o2["Q"]])
-
         outputs_3d.append({"kind": "vertical", "z_top": z_top, "R": R1, "ring": True, "mod": mod1})
         outputs_3d.append({
             "kind": "angled",
             "Cx": o2["C"][0], "Cz": o2["C"][1],
             "R": o2["R"], "angle": ang2, "side": side2, "mod": mod2
         })
-
         d0_str = fmt_d(D0, "")
         d1_str = fmt_d(D1, mod1)
         d2_str = fmt_d(D2, mod2)
         blkname = f"Коллектор-{d0_str}х{d1_str}х{d2_str}-Х"
         title = blkname
         sub = f"Стандартный: D0={int(D0)}, Hc={int(Hc)}; прямой {d1_str}@0°, наклонный {d2_str}@{ang2}°"
-
         hc = {"x": -D0 / 2 - 110, "y1": 100, "y2": z_top, "label": f"Hc={int(Hc)}"}
         d0_lbl = f"D0={int(D0)}"
         lbls = [
@@ -236,7 +205,6 @@ def compute_geometry(cfg):
             {"x": (P2[0] + o2["W"][0]) / 2, "y": (P2[1] + o2["W"][1]) / 2 - 15,
              "text": f"{d2_str}@{ang2}°", "dx": -10 if side2 == "L" else 10},
         ]
-
     elif t == "y":
         DL = cfg["DL"]
         DR = cfg["DR"]
@@ -244,10 +212,8 @@ def compute_geometry(cfg):
         modR = cfg.get("modR", "")
         angL = cfg["angL"]
         angR = cfg["angR"]
-
         if DL <= 0 or DR <= 0 or DL >= D0 or DR >= D0:
             raise ValueError("Проверьте диаметры выходов: > 0 и < D0")
-
         yN = 100.0 + Hc
         # Нижнее кольцо
         polys.append({"pts": rect(-D0 / 2, 0, D0 / 2, 100), "fill": "#fde9c8"})
@@ -260,7 +226,6 @@ def compute_geometry(cfg):
         polys.append({"pts": oR["ring"], "fill": "#fde9c8"})
         # Отрезки по 30 мм от оси: только построение, тело по ним не строится
         red_lines.append([[-30.0, yN], [30.0, yN]])
-
         outputs_3d.append({
             "kind": "angled", "Cx": oL["C"][0], "Cz": oL["C"][1],
             "R": oL["R"], "angle": angL, "side": "L", "mod": modL
@@ -269,14 +234,12 @@ def compute_geometry(cfg):
             "kind": "angled", "Cx": oR["C"][0], "Cz": oR["C"][1],
             "R": oR["R"], "angle": angR, "side": "R", "mod": modR
         })
-
         d0_str = fmt_d(D0, "")
         dl_str = fmt_d(DL, modL)
         dr_str = fmt_d(DR, modR)
         blkname = f"Коллектор-{d0_str}х{dl_str}х{dr_str}-Y"
         title = blkname
         sub = f"Y-образный: D0={int(D0)}, Hc={int(Hc)}; выходы {dl_str}@{angL}° и {dr_str}@{angR}°"
-
         hc = {"x": -D0 / 2 - 110, "y1": 100, "y2": yN, "label": f"Hc={int(Hc)}"}
         d0_lbl = f"D0={int(D0)}"
         lbls = [
@@ -286,7 +249,6 @@ def compute_geometry(cfg):
             {"x": (30 + oR["W"][0]) / 2, "y": (yN + oR["W"][1]) / 2,
              "text": f"{dr_str}@{angR}°", "dx": 10},
         ]
-
     elif t == "multi":
         N = int(cfg["N"])
         rows = cfg["rows"]  # список dict: D, mod, angle, side, idx
@@ -296,17 +258,14 @@ def compute_geometry(cfg):
         for r in rows:
             if r["D"] <= 0 or r["D"] >= D0:
                 raise ValueError("Каждый диаметр выхода должен быть > 0 и < D0")
-
         # Разделение на левую и правую цепочки
         odd = (N % 2 == 1)
         side_lbls = []
-
         def add_lbl(o, r):
             side_lbls.append({
                 "x": (o["Q"][0] + o["W1"][0]) / 2, "y": (o["Q"][1] + o["W1"][1]) / 2,
                 "text": f"{fmt_d(r['D'], r['mod'])}@{r['angle']:g}°",
             })
-
         if odd:
             m = N // 2
             Dc = rows[m]["D"]
@@ -316,13 +275,11 @@ def compute_geometry(cfg):
             right_drop = sum((60.0 + r["D"]) * math.sin(math.radians(r["angle"])) for r in right_rows)
             maxDrop = max(left_drop, right_drop)
             yC = 100.0 + Hc + maxDrop
-
             # Центральный вертикальный выход
             polys.append({"pts": rect(-D0 / 2, 0, D0 / 2, 100), "fill": "#fde9c8"})
             polys.append({"pts": [[-D0 / 2, 100], [D0 / 2, 100], [Dc / 2, yC], [-Dc / 2, yC]], "fill": "#e8f1fb"})
             polys.append({"pts": rect(-Dc / 2, yC, Dc / 2, yC + 100), "fill": "#fde9c8"})
             outputs_3d.append({"kind": "vertical", "z_top": yC, "R": Dc / 2, "ring": True, "mod": rows[m]["mod"]})
-
             # Левые и правые цепочки
             curP_L = [-Dc / 2, yC]
             for r in left_rows:
@@ -336,7 +293,6 @@ def compute_geometry(cfg):
                     "R": o["R"], "angle": r["angle"], "side": "L", "mod": r["mod"]
                 })
                 curP_L = o["outerBottom"]
-
             curP_R = [Dc / 2, yC]
             for r in right_rows:
                 o = make_output_2d(D0, curP_R, r["D"], r["angle"], 'R', True)
@@ -349,12 +305,10 @@ def compute_geometry(cfg):
                     "R": o["R"], "angle": r["angle"], "side": "R", "mod": r["mod"]
                 })
                 curP_R = o["outerBottom"]
-
             # Номенклатура: D0, центральный (напротив), затем остальные слева направо
             order = [m] + [i for i in range(N) if i != m]
             parts = [fmt_d(D0, "")] + [fmt_d(rows[i]["D"], rows[i]["mod"]) for i in order]
             blkname = "Коллектор-" + "х".join(parts) + "-Х"
-
         else:
             m = N // 2
             # Центральная пара: индексы m-1 (L) и m (R), offset60=False, P=∓30 на yC
@@ -362,16 +316,13 @@ def compute_geometry(cfg):
             cR = rows[m]
             outer_left = [rows[i] for i in range(m - 2, -1, -1)]
             outer_right = [rows[i] for i in range(m + 1, N)]
-
             drop_CL = cL["D"] * math.sin(math.radians(cL["angle"]))
             drop_CR = cR["D"] * math.sin(math.radians(cR["angle"]))
             left_drop = drop_CL + sum((60.0 + r["D"]) * math.sin(math.radians(r["angle"])) for r in outer_left)
             right_drop = drop_CR + sum((60.0 + r["D"]) * math.sin(math.radians(r["angle"])) for r in outer_right)
             maxDrop = max(left_drop, right_drop)
             yC = 100.0 + Hc + maxDrop
-
             polys.append({"pts": rect(-D0 / 2, 0, D0 / 2, 100), "fill": "#fde9c8"})
-
             # Центральная левая
             oCL = make_output_2d(D0, [-30.0, yC], cL["D"], cL["angle"], 'L', False)
             polys.append({"pts": oCL["cone"], "fill": "#e8f1fb"})
@@ -381,7 +332,6 @@ def compute_geometry(cfg):
                 "kind": "angled", "Cx": oCL["C"][0], "Cz": oCL["C"][1],
                 "R": oCL["R"], "angle": cL["angle"], "side": "L", "mod": cL["mod"]
             })
-
             # Центральная правая
             oCR = make_output_2d(D0, [30.0, yC], cR["D"], cR["angle"], 'R', False)
             polys.append({"pts": oCR["cone"], "fill": "#e8f1fb"})
@@ -392,7 +342,6 @@ def compute_geometry(cfg):
                 "R": oCR["R"], "angle": cR["angle"], "side": "R", "mod": cR["mod"]
             })
             red_lines.append([[-30.0, yC], [30.0, yC]])
-
             curP_L = oCL["outerBottom"]
             for r in outer_left:
                 o = make_output_2d(D0, curP_L, r["D"], r["angle"], 'L', True)
@@ -405,7 +354,6 @@ def compute_geometry(cfg):
                     "R": o["R"], "angle": r["angle"], "side": "L", "mod": r["mod"]
                 })
                 curP_L = o["outerBottom"]
-
             curP_R = oCR["outerBottom"]
             for r in outer_right:
                 o = make_output_2d(D0, curP_R, r["D"], r["angle"], "R", True)
@@ -418,14 +366,11 @@ def compute_geometry(cfg):
                     "R": o["R"], "angle": r["angle"], "side": "R", "mod": r["mod"]
                 })
                 curP_R = o["outerBottom"]
-
             # Номенклатура: слева направо
             parts = [fmt_d(D0, "")] + [fmt_d(r["D"], r["mod"]) for r in rows]
             blkname = "Коллектор-" + "х".join(parts) + "-Х"
-
         title = blkname
         sub = f"Многоканальный: {N} вых., D0={int(D0)}, Hc={int(Hc)}"
-
         hc = {"x": -D0 / 2 - 110, "y1": 100, "y2": 100.0 + Hc, "label": f"Hc={int(Hc)}"}
         d0_lbl = f"D0={int(D0)}"
         # Подписи подписываем для каждой позиции
@@ -433,10 +378,8 @@ def compute_geometry(cfg):
         if odd:
             lbls.append({"x": 0, "y": yC + 50, "text": f"{fmt_d(Dc, rows[m]['mod'])}@0°"})
         lbls.extend(side_lbls)
-
     else:
         raise ValueError("Неизвестный тип коллектора")
-
     # Отводы. Для прямого выхода с (от): в сторону, противоположную D2,
     # в многоканальном — вправо.
     center_side = "R"
@@ -445,12 +388,10 @@ def compute_geometry(cfg):
     bends = [b for b in (make_bend(o, center_side) for o in outputs_3d) if b]
     for b in bends:
         polys.extend(bend_polys(b))
-
     if "d0_lbl" not in locals():
         d0_lbl = f"D0={int(D0)}"
     if "lbls" not in locals():
         lbls = []
-
     return {
         "polys": polys,
         "red_lines": red_lines,
@@ -466,7 +407,6 @@ def compute_geometry(cfg):
         "Hc": Hc,
     }
 
-
 # ============================================================
 # 3. ГЕНЕРАЦИЯ AUTOLISP
 # ============================================================
@@ -474,14 +414,11 @@ def build_lisp(cfg, geom, dwg_path, dxf_path):
     blkname = geom["blkname"]
     D0 = geom["D0"]
     R0 = D0 / 2.0
-
     dwg_l = dwg_path.replace("\\", "/").replace('"', '\\"')
     dxf_l = dxf_path.replace("\\", "/").replace('"', '\\"')
     blk_l = blkname.replace('"', '\\"')
-
     lines = []
     A = lines.append
-
     # Сечение: замкнутая полилиния из двух дуг с началом на оси X текущей ПСК.
     # У CIRCLE в наклонной плоскости начальная точка повёрнута на 90°
     # относительно нижнего круга, из-за чего LOFT может закручиваться.
@@ -511,7 +448,6 @@ def build_lisp(cfg, geom, dwg_path, dxf_path):
     A("  (setq cb1 (col:section R0 0.0))")
     A('  (command "_.EXTRUDE" cb1 "" 100.0)')
     A("")
-
     for idx, out in enumerate(geom["outputs_3d"], start=1):
         A(f"  ;; --- Выход {idx} ---")
         R = out["R"]
@@ -537,7 +473,6 @@ def build_lisp(cfg, geom, dwg_path, dxf_path):
             A('  (command "_.EXTRUDE" cb1 "" 100.0)')
             A('  (command "_.UCS" "_W")')
         A("")
-
     A("  ;; Сбор созданных тел")
     A("  (setq ss_all (ssadd) ent mark)")
     A('  (while (setq ent (entnext ent))')
@@ -566,7 +501,6 @@ def build_lisp(cfg, geom, dwg_path, dxf_path):
         A(f'  (command "_.REVOLVE" cb1 "" "_non" (list {axis:.4f} 0.0 0.0) "_non" (list {axis:.4f} {turn:.1f} 0.0) {bend["sweep"]:.4f})')
         A('  (command "_.UCS" "_W")')
         A("")
-
     A("  ;; Все тела в блок, метку удаляем")
     A("  (setq ss_blk (ssadd) ent mark)")
     A('  (while (setq ent (entnext ent))')
@@ -608,7 +542,6 @@ def build_lisp(cfg, geom, dwg_path, dxf_path):
     A("")
     return "\n".join(lines)
 
-
 # ============================================================
 # 4. ГРАФИЧЕСКИЙ ИНТЕРФЕЙС
 # ============================================================
@@ -620,19 +553,15 @@ DEFAULT_ANGLES = {
     7: [45, 30, 15, 0, 15, 30, 45],
 }
 
-
 class CollectorApp:
     def __init__(self, root):
         self.root = root
         root.title("Генератор коллекторов — 3D")
         root.geometry("1120x780")
-
         main = ttk.Frame(root, padding=10)
         main.pack(fill="both", expand=True)
-
         left = ttk.LabelFrame(main, text="Параметры", padding=10)
         left.pack(side="left", fill="y", padx=(0, 10))
-
         # Тип коллектора
         ttk.Label(left, text="Тип коллектора:").pack(anchor="w")
         self.type_var = tk.StringVar(value="Стандартный (2)")
@@ -646,43 +575,35 @@ class CollectorApp:
         )
         self.type_cb.pack(fill="x", pady=(2, 8))
         self.type_cb.bind("<<ComboboxSelected>>", lambda e: self.on_type_change())
-
         # D0
         ttk.Label(left, text="D0 — основной диаметр:").pack(anchor="w")
         self.d0_var = tk.StringVar(value="0")
         ttk.Entry(left, textvariable=self.d0_var, width=30).pack(fill="x", pady=(2, 8))
         self.d0_var.trace_add("write", lambda *a: self.update_preview())
-
         # Динамическая область
         self.dyn_frame = ttk.Frame(left)
         self.dyn_frame.pack(fill="x", pady=4)
-
         # Путь сохранения
         ttk.Separator(left, orient="horizontal").pack(fill="x", pady=8)
         ttk.Label(left, text="Куда сохранить (DWG/DXF):").pack(anchor="w")
         self.path_var = tk.StringVar(value="")
         ttk.Entry(left, textvariable=self.path_var, width=30).pack(fill="x", pady=2)
         ttk.Button(left, text="Выбрать место...", command=self.choose_path).pack(fill="x", pady=2)
-
         ttk.Separator(left, orient="horizontal").pack(fill="x", pady=8)
         ttk.Button(left, text="Создать LISP-скрипт", command=self.create).pack(fill="x", pady=3)
         ttk.Button(left, text="Создать и запустить в AutoCAD", command=self.create_and_run).pack(fill="x", pady=3)
-
         self.status_var = tk.StringVar(value="Введите диаметры.")
         ttk.Label(left, textvariable=self.status_var, wraplength=260, foreground="#333").pack(anchor="w", pady=(10, 0))
-
         # Правая часть — превью
         right = ttk.LabelFrame(main, text="2D-превью", padding=10)
         right.pack(side="left", fill="both", expand=True)
         self.canvas = tk.Canvas(right, bg="white", width=720, height=680)
         self.canvas.pack(fill="both", expand=True)
-
         # Переменные динамических полей
         self.std_vars = {}
         self.y_vars = {}
         self.multi_N_var = tk.StringVar(value="3")
         self.multi_rows_vars = []
-
         self.on_type_change()
 
     def on_type_change(self):
@@ -691,7 +612,6 @@ class CollectorApp:
         self.std_vars = {}
         self.y_vars = {}
         self.multi_rows_vars = []
-
         t = self.type_var.get()
         if t.startswith("Стандартный"):
             self.build_standard_ui()
@@ -714,17 +634,13 @@ class CollectorApp:
         ttk.Label(f, text="D1 — прямой выход (напротив):").pack(anchor="w")
         ttk.Entry(f, textvariable=self.std_vars["d1"], width=30).pack(fill="x")
         ttk.Combobox(f, textvariable=self.std_vars["mod1"], values=["", "(г)", "(от)", "(отвн)"], width=28).pack(fill="x", pady=(2, 6))
-
         ttk.Label(f, text="D2 — наклонный выход:").pack(anchor="w")
         ttk.Entry(f, textvariable=self.std_vars["d2"], width=30).pack(fill="x")
         ttk.Combobox(f, textvariable=self.std_vars["mod2"], values=["", "(г)", "(от)", "(отвн)"], width=28).pack(fill="x", pady=(2, 6))
-
         ttk.Label(f, text="Угол наклона D2, °:").pack(anchor="w")
         ttk.Entry(f, textvariable=self.std_vars["angle2"], width=10).pack(anchor="w", pady=(2, 6))
-
         ttk.Label(f, text="Сторона D2:").pack(anchor="w")
         ttk.Combobox(f, textvariable=self.std_vars["side2"], values=["Левый", "Правый"], state="readonly", width=12).pack(anchor="w", pady=(2, 6))
-
         for v in self.std_vars.values():
             v.trace_add("write", lambda *a: self.update_preview())
 
@@ -741,17 +657,13 @@ class CollectorApp:
         ttk.Label(f, text="Левый выход Dл:").pack(anchor="w")
         ttk.Entry(f, textvariable=self.y_vars["dl"], width=30).pack(fill="x")
         ttk.Combobox(f, textvariable=self.y_vars["modl"], values=["", "(г)", "(от)", "(отвн)"], width=28).pack(fill="x", pady=(2, 6))
-
         ttk.Label(f, text="Правый выход Dп:").pack(anchor="w")
         ttk.Entry(f, textvariable=self.y_vars["dr"], width=30).pack(fill="x")
         ttk.Combobox(f, textvariable=self.y_vars["modr"], values=["", "(г)", "(от)", "(отвн)"], width=28).pack(fill="x", pady=(2, 6))
-
         ttk.Label(f, text="Угол левого, °:").pack(anchor="w")
         ttk.Entry(f, textvariable=self.y_vars["ang_l"], width=10).pack(anchor="w", pady=(2, 6))
-
         ttk.Label(f, text="Угол правого, °:").pack(anchor="w")
         ttk.Entry(f, textvariable=self.y_vars["ang_r"], width=10).pack(anchor="w", pady=(2, 6))
-
         for v in self.y_vars.values():
             v.trace_add("write", lambda *a: self.update_preview())
 
@@ -764,7 +676,6 @@ class CollectorApp:
                             values=["3", "4", "5", "6", "7"])
         n_cb.pack(side="left", padx=6)
         n_cb.bind("<<ComboboxSelected>>", lambda e: self.populate_multi_rows())
-
         self.multi_rows_frame = ttk.Frame(f)
         self.multi_rows_frame.pack(fill="x")
         self.populate_multi_rows()
@@ -773,19 +684,15 @@ class CollectorApp:
         for w in self.multi_rows_frame.winfo_children():
             w.destroy()
         self.multi_rows_vars = []
-
         N = int(self.multi_N_var.get())
         angles = DEFAULT_ANGLES.get(N, [30] * N)
-
         # Заголовки таблицы
         ttk.Label(self.multi_rows_frame, text="Поз.").grid(row=0, column=0, sticky="w", padx=2)
         ttk.Label(self.multi_rows_frame, text="D").grid(row=0, column=1, sticky="w", padx=2)
         ttk.Label(self.multi_rows_frame, text="Угол°").grid(row=0, column=2, sticky="w", padx=2)
         ttk.Label(self.multi_rows_frame, text="Прим.").grid(row=0, column=3, sticky="w", padx=2)
-
         odd = (N % 2 == 1)
         m = N // 2
-
         for i in range(N):
             if odd and i == m:
                 pos_name = "Центр(0°)"
@@ -806,24 +713,19 @@ class CollectorApp:
                     pos_name = f"Лев.{m-1-i}"
                 else:
                     pos_name = f"Прав.{i-m+1}"
-
             v_d = tk.StringVar(value="0")
             v_ang = tk.StringVar(value=str(angles[i]))
             v_mod = tk.StringVar(value="")
-
             row = i + 1
             ttk.Label(self.multi_rows_frame, text=pos_name, width=9).grid(row=row, column=0, sticky="w", padx=2, pady=1)
             ttk.Entry(self.multi_rows_frame, textvariable=v_d, width=7).grid(row=row, column=1, padx=2, pady=1)
             ent_ang = ttk.Entry(self.multi_rows_frame, textvariable=v_ang, width=5)
             ent_ang.grid(row=row, column=2, padx=2, pady=1)
             ttk.Combobox(self.multi_rows_frame, textvariable=v_mod, values=["", "(г)", "(от)", "(отвн)"], width=7).grid(row=row, column=3, padx=2, pady=1)
-
             if odd and i == m:
                 v_ang.set("0")
                 ent_ang.configure(state="disabled")
-
             self.multi_rows_vars.append({"D": v_d, "angle": v_ang, "mod": v_mod, "idx": i})
-
             v_d.trace_add("write", lambda *a: self.update_preview())
             v_ang.trace_add("write", lambda *a: self.update_preview())
             v_mod.trace_add("write", lambda *a: self.update_preview())
@@ -845,7 +747,6 @@ class CollectorApp:
             return None
         if D0 < 100:
             return None
-
         t = self.type_var.get()
         if t.startswith("Стандартный"):
             try:
@@ -866,7 +767,6 @@ class CollectorApp:
                 "angle2": ang,
                 "side2": side2,
             }
-
         elif t.startswith("Y"):
             try:
                 DL = float(self.y_vars["dl"].get().replace(",", "."))
@@ -885,7 +785,6 @@ class CollectorApp:
                 "modR": self.y_vars["modr"].get(),
                 "angL": angL, "angR": angR,
             }
-
         else:
             N = int(self.multi_N_var.get())
             rows = []
@@ -918,27 +817,22 @@ class CollectorApp:
             self.canvas.create_text(360, 340, text=f"Ошибка: {e}", font=("Arial", 12), fill="#c33")
             self.status_var.set(str(e))
             return
-
         polys = geom["polys"]
         red_lines = geom["red_lines"]
         hc = geom["hc"]
-
         minX = min(p[0] for poly in polys for p in poly["pts"])
         maxX = max(p[0] for poly in polys for p in poly["pts"])
         minY = min(p[1] for poly in polys for p in poly["pts"])
         maxY = max(p[1] for poly in polys for p in poly["pts"])
         minX = min(minX, hc["x"] - 20)
-
         W_canvas, H_canvas = 720, 680
         pad_l, pad_r, pad_t, pad_b = 50, 30, 45, 45
         s = min((W_canvas - pad_l - pad_r) / max(1, maxX - minX),
                 (H_canvas - pad_t - pad_b) / max(1, maxY - minY))
         tx = W_canvas / 2 - (minX + maxX) / 2 * s
         ty = H_canvas - pad_b + minY * s
-
         def S(pt):
             return (tx + pt[0] * s, ty - pt[1] * s)
-
         # Ось
         self.canvas.create_line(*S((0, -40)), *S((0, maxY + 40)), fill="#8a96a3", dash=(6, 4))
         # Полигоны
@@ -984,13 +878,11 @@ class CollectorApp:
         if not cfg:
             messagebox.showerror("Ошибка", "Введите корректные диаметры:\n• D0 ≥ 100\n• все выходы > 0 и < D0")
             return None
-
         try:
             compute_geometry(cfg)
         except ValueError as e:
             messagebox.showerror("Ошибка", str(e))
             return None
-
         dwg_path = self.path_var.get().strip()
         if not dwg_path:
             geom_tmp = compute_geometry(cfg)
@@ -1004,22 +896,18 @@ class CollectorApp:
             if not dwg_path:
                 return None
             self.path_var.set(dwg_path)
-
         # Если имя было предложено программой, обновляем его под текущие параметры
         if os.path.basename(dwg_path).startswith("Коллектор-"):
             name = compute_geometry(cfg)["blkname"] + ".dwg"
             dwg_path = os.path.join(os.path.dirname(dwg_path), name)
             self.path_var.set(dwg_path)
-
         base, _ = os.path.splitext(dwg_path)
         dxf_path = base + ".dxf"
         lisp_path = base + ".lsp"
-
         geom = compute_geometry(cfg)
         lisp_code = build_lisp(cfg, geom, dwg_path, dxf_path)
         with open(lisp_path, "w", encoding="utf-8") as f:
             f.write(lisp_code)
-
         self.status_var.set(f"LISP создан: {lisp_path}")
         return lisp_path, dwg_path, dxf_path, geom["blkname"]
 
@@ -1062,7 +950,6 @@ class CollectorApp:
             self.status_var.set("Команда отправлена в AutoCAD.")
         except Exception as e:
             messagebox.showerror("Ошибка запуска AutoCAD", str(e))
-
 
 if __name__ == "__main__":
     root = tk.Tk()
